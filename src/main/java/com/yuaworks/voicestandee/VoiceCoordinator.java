@@ -27,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongFunction;
 
 /**
  * Keeps the bots where they are needed, and answers "who is in this streamer's voice channel and who is speaking".
@@ -35,6 +36,10 @@ import java.util.concurrent.TimeUnit;
  * voice channel, and leaves when no streamer is left in its channel. Discord allows one voice connection per bot in a server, so
  * with one bot a server with two streamers in different channels serves the first one. With several bots (the first one is the main
  * bot, the others only listen in voice channels) several channels are served at once, see {@link BotAssignment}.
+ *
+ * <p>In an excluded channel (set by whoever runs the bot) no streamer counts: no bot joins it, and the overlay shows nobody of it.
+ *
+ * <p>For a streamer who is in no voice channel that counts, the overlay shows the voice chat of the game, if they are in it.
  */
 final class VoiceCoordinator extends ListenerAdapter {
 
@@ -49,6 +54,8 @@ final class VoiceCoordinator extends ListenerAdapter {
     private static final long SETTLE_MILLIS = 2000;
 
     private final StandeeStore store;
+    private final Set<Long> excluded;
+    private final LongFunction<Snapshot> game;
     private final Debouncer settle = new Debouncer(LATER);
     /** The speaking trackers, by bot and server. */
     private final Map<String, SpeakingTracker> trackers = new ConcurrentHashMap<>();
@@ -60,8 +67,11 @@ final class VoiceCoordinator extends ListenerAdapter {
     private volatile List<JDA> bots = List.of();
     private volatile Runnable onChange = () -> { };
 
-    VoiceCoordinator(StandeeStore store) {
+    /** @param game what the overlay of a streamer shows who is in no voice channel */
+    VoiceCoordinator(StandeeStore store, Set<Long> excluded, LongFunction<Snapshot> game) {
         this.store = store;
+        this.game = game;
+        this.excluded = Set.copyOf(excluded);
     }
 
     /** The bots: the first one is the main bot (it sees who is where for the overlay). */
@@ -97,7 +107,7 @@ final class VoiceCoordinator extends ListenerAdapter {
             Member streamer = guild.getMemberById(streamerId);
             GuildVoiceState state = streamer == null ? null : streamer.getVoiceState();
             AudioChannel channel = state == null ? null : state.getChannel();
-            if (channel == null) {
+            if (channel == null || excluded.contains(channel.getIdLong())) {
                 continue;
             }
             // live: one of the bots is in this channel; who is speaking comes from that bot
@@ -128,7 +138,7 @@ final class VoiceCoordinator extends ListenerAdapter {
             }
             return new Snapshot(live, people);
         }
-        return Snapshot.EMPTY;
+        return game.apply(streamerId);
     }
 
     // ---- joining and leaving ---------------------------------------------------------------------------
@@ -151,6 +161,11 @@ final class VoiceCoordinator extends ListenerAdapter {
         Member member = event.getMember();
         long guildId = guild.getIdLong();
         if (member.getUser().isBot()) {
+            // someone moved one of the bots into an excluded channel: take it out without waiting for a person to move
+            if (member.equals(guild.getSelfMember()) && event.getChannelJoined() != null
+                    && excluded.contains(event.getChannelJoined().getIdLong())) {
+                settle.trigger(guildId, SETTLE_MILLIS, TimeUnit.MILLISECONDS, () -> reconcile(guildId, false));
+            }
             if (member.equals(guild.getSelfMember()) && event.getChannelJoined() == null) {
                 SpeakingTracker tracker = trackers.remove(key(event.getJDA(), guildId));
                 if (tracker != null) {
@@ -183,7 +198,7 @@ final class VoiceCoordinator extends ListenerAdapter {
     }
 
     /** Brings the places of the bots in the server in line with where streamers are. */
-    private synchronized void reconcile(long guildId, boolean startup) {
+    synchronized void reconcile(long guildId, boolean startup) {
         try {
             List<JDA> list = bots;
             if (list.isEmpty() || list.get(0).getGuildById(guildId) == null) {
@@ -214,7 +229,7 @@ final class VoiceCoordinator extends ListenerAdapter {
             Map<Long, Long> channelSince = since.computeIfAbsent(guildId, id -> new ConcurrentHashMap<>());
             Set<Long> qualifying = new LinkedHashSet<>();
             for (VoiceChannel channel : main.getVoiceChannels()) {
-                if (channel.getMembers().stream().anyMatch(m -> !m.getUser().isBot() && store.isAutoStreamer(m.getIdLong()))) {
+                if (!excluded.contains(channel.getIdLong()) && channel.getMembers().stream().anyMatch(m -> !m.getUser().isBot() && store.isAutoStreamer(m.getIdLong()))) {
                     qualifying.add(channel.getIdLong());
                 }
             }

@@ -125,6 +125,30 @@ Bot は、1 つのサーバーで、同時に 1 つの部屋にしか入れま�
 4. YuaRealm のブリッジを使っている場合は、ブリッジの設定ファイルの `VOICE_BOT_IDS` に、2 つ目の Bot の ID を足して(カンマ区切り)、ブリッジを再起動し、Discord で `/bridge sync` を実行します。配信ルームに、2 つ目の Bot が入る許可が、付きます。
 5. VoiceStandee を再起動します(いつものデプロイ)。ログに、「Ready as … (+1 more bots)」と出ます。
 
+## 対象外のボイスチャンネル
+
+打ち合わせ用の部屋など、Bot を使わないボイスチャンネルは、設定ファイルで指定できます。そのチャンネルには、Bot は自動で入らず、そこにいる人は、OBS に映りません。
+
+1. Discord で、開発者モードを有効にして、チャンネルを右クリック → 「チャンネル ID をコピー」。
+2. `sudoedit /etc/voice-standee/voice-standee.env` で、次の行を足す(複数は、カンマで区切る)。数字以外が混じっていると、起動しません。
+   ```
+   VOICE_STANDEE_EXCLUDED_CHANNELS=チャンネルID
+   ```
+3. `sudo systemctl restart voice-standee`
+
+## ゲーム内のボイスチャット
+
+同じマシンで動くゲームのサーバーから、「誰が話しているか」を受け取って、立ち絵を動かせます。ボイスチャンネルに入る Bot は要りません。
+
+1. `sudoedit /etc/voice-standee/voice-standee.env` で、次の行を足す。
+   ```
+   VOICE_STANDEE_GAME_PORT=8781
+   ```
+2. ゲームのサーバー側の設定にも、同じ番号を書く。
+3. `sudo systemctl restart voice-standee`。ログに「Listening to the game on port 8781 of this machine.」と出ます。
+
+この口は、このマシンの中からしか受けません。Cloudflare Tunnel などで、外に公開しないでください。つなぐゲームのサーバーは、1 つだけにします。紐づけは、`/var/lib/voice-standee/game-links.json` に保存されます。
+
 ## 運用メモ
 
 - 更新するとき: `git pull` → `stage` → `deploy`(上の手順3)。立ち絵と設定は、`/var/lib/voice-standee` にあり、更新しても消えません。

@@ -10,6 +10,10 @@ General purpose (not tied to the YuaRealm Minecraft server).
 2. **The streamer** runs `/立ち絵 obs` (`/standee obs`) and pastes the address it shows into an OBS **Browser** source. The address is secret and belongs to that streamer.
 3. When the streamer enters a voice channel, the bot joins by itself (`/立ち絵 自動参加` switches that off). The overlay shows everyone in that channel: their standee, or their Discord avatar when they have none. Whoever is speaking is bright and hops lightly.
 
+Whoever runs the bot can leave voice channels out (`VOICE_STANDEE_EXCLUDED_CHANNELS`, for example a room for meetings): no bot joins them, and the overlay shows nobody of it.
+
+**The voice chat of a game**: a game server on the same machine can tell VoiceStandee who is speaking in its own voice chat (`VOICE_STANDEE_GAME_PORT`; the format is in `GameVoice`). Players link their account once: the game shows six digits, and they type them into `/立ち絵 紐づけ` (`/standee link`; `紐づけ解除`, `unlink` undoes it). While a streamer is in no voice channel, their overlay then shows themselves and the linked players they can hear in the game. This takes no bot, and neither audio nor positions are sent.
+
 Other commands: `/立ち絵 確認` (`show`) the registered picture, `/立ち絵 削除` (`remove`), and `/立ち絵 obs 再発行:True` (`reset`) a new address when one has leaked.
 
 The look is adjusted in a **settings page** at the overlay address plus `/settings` (`/立ち絵 obs` shows both). It has a live preview and sliders: hop height, **length of one hop** (shorter = finer and quicker), stretch/squash, lean, how dim quiet people are, picture height, spacing, alignment, names, and presets (小刻み / ふつう / ゆったり / 控えめ). Changes save by themselves and reach OBS at once; the address in OBS stays the same. The settings are kept on the server per streamer (`OverlaySettings`), every value clamped to a sane range.
@@ -25,7 +29,7 @@ Discord tells a bot who is speaking only by sending that person's voice packets.
 3. In PowerShell: `$env:VOICE_STANDEE_TOKEN = "<token>"`, optionally `$env:VOICE_STANDEE_GUILD = "<test server id>"` (commands then appear at once), and `.\gradlew run`.
 4. Stop it with Ctrl+C: it leaves the voice channel by itself first.
 
-Settings (environment variables): `VOICE_STANDEE_TOKEN` (required), `VOICE_STANDEE_EXTRA_TOKENS` (more bots, see docs/deployment.md), `VOICE_STANDEE_GUILD`, `VOICE_STANDEE_BIND` (default 127.0.0.1), `VOICE_STANDEE_PORT` (default 8780),
+Settings (environment variables): `VOICE_STANDEE_TOKEN` (required), `VOICE_STANDEE_EXTRA_TOKENS` (more bots, see docs/deployment.md), `VOICE_STANDEE_EXCLUDED_CHANNELS` (ids of voice channels to stay out of, separated by commas), `VOICE_STANDEE_GAME_PORT`, `VOICE_STANDEE_GUILD`, `VOICE_STANDEE_BIND` (default 127.0.0.1), `VOICE_STANDEE_PORT` (default 8780),
 `VOICE_STANDEE_BASE_URL` (the address people put into OBS; default `http://127.0.0.1:PORT`, so only this PC can open it), `VOICE_STANDEE_DATA` (default `./data`: the pictures and the user list).
 
 ## Pictures somebody should not have put up
