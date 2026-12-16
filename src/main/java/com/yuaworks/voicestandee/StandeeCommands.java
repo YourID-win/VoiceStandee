@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -43,15 +44,20 @@ final class StandeeCommands extends ListenerAdapter {
     private final Runnable onChange;
     private final Moderation moderation;
     private final LongConsumer streamerChanged;
+    private final GameVoice game;
+    /** Codes have six digits: nobody gets enough tries to hit one. */
+    private final RateLimiter linkTries = new RateLimiter(5, Duration.ofMinutes(10), System::nanoTime);
     private final Map<Long, Long> lastUpload = new ConcurrentHashMap<>();
 
-    /** @param streamerChanged told when someone gets an overlay address or switches the automatic joining, so the bot can come at once */
-    StandeeCommands(Config config, StandeeStore store, Runnable onChange, Moderation moderation, LongConsumer streamerChanged) {
+    /** @param streamerChanged told when someone gets an overlay address or switches the automatic joining, so the bot can come at once
+     *  @param game the voice chat of the game, or null if there is none */
+    StandeeCommands(Config config, StandeeStore store, Runnable onChange, Moderation moderation, LongConsumer streamerChanged, GameVoice game) {
         this.config = config;
         this.store = store;
         this.onChange = onChange;
         this.moderation = moderation;
         this.streamerChanged = streamerChanged;
+        this.game = game;
     }
 
     static SlashCommandData definition() {
@@ -94,6 +100,16 @@ final class StandeeCommands extends ListenerAdapter {
                                 .setNameLocalization(JA, "非表示解除")
                                 .setDescriptionLocalization(JA, "その人の立ち絵を、あなたのOBS表示に戻す")
                                 .addOptions(personOption()),
+                        new SubcommandData("link", "Link your Minecraft account, so that your standee also moves with the voice in the game")
+                                .setNameLocalization(JA, "紐づけ")
+                                .setDescriptionLocalization(JA, "マイクラのアカウントと紐づけて、ゲーム内の声でも立ち絵を動かす")
+                                .addOptions(new OptionData(OptionType.STRING, "code", "The six digits shown in the game", true)
+                                        .setNameLocalization(JA, "合言葉")
+                                        .setDescriptionLocalization(JA, "ゲーム内のスマホ(設定 → Discord と紐づける)に出る、6 桁の数字")
+                                        .setRequiredLength(1, 20)),
+                        new SubcommandData("unlink", "Undo the link with your Minecraft account")
+                                .setNameLocalization(JA, "紐づけ解除")
+                                .setDescriptionLocalization(JA, "マイクラのアカウントとの紐づけを解除する"),
                         Moderation.reportSubcommand());
     }
 
@@ -133,6 +149,8 @@ final class StandeeCommands extends ListenerAdapter {
                 case "auto" -> auto(event);
                 case "hide" -> hide(event, true);
                 case "unhide" -> hide(event, false);
+                case "link" -> link(event);
+                case "unlink" -> unlink(event);
                 case "report" -> moderation.report(event);
                 default -> reply(event, "?");
             }
@@ -286,6 +304,34 @@ final class StandeeCommands extends ListenerAdapter {
             onChange.run();
             reply(event, had ? name + " さんの立ち絵を、あなたのOBS表示に戻しました。" : name + " さんは、非表示にしていません。");
         }
+    }
+
+    private void link(SlashCommandInteractionEvent event) throws IOException {
+        if (game == null) {
+            reply(event, "この Bot は、ゲームとつながっていません。");
+            return;
+        }
+        if (!event.isFromGuild()) {
+            reply(event, "紐づけは、DM ではなく、立ち絵を使うサーバーのチャンネルで行ってください(返事は、あなたにだけ見えます)。");
+            return;
+        }
+        if (!linkTries.tryAcquire(event.getUser().getIdLong())) {
+            reply(event, "続けて試せる回数を超えました。10分ほど待ってから、もう一度お試しください。");
+            return;
+        }
+        String code = event.getOption("code").getAsString().replaceAll("\\s", "");
+        reply(event, switch (game.link(code, event.getUser().getIdLong(), event.getGuild().getIdLong())) {
+            case LINKED -> "紐づけました。ボイスチャンネルにいない間は、ゲーム内の声で立ち絵が動きます。"
+                    + (store.token(event.getUser().getIdLong()).isPresent() ? "OBSの設定は、そのままで使えます。"
+                            : "配信する人は、`/立ち絵 obs` でURLを出して、OBSに貼ってください。");
+            case WRONG_CODE -> "合言葉が違うか、期限(10分)が切れています。ゲーム内のスマホで、合言葉を確かめてください。";
+            case GAME_AWAY -> "いま、ゲームのサーバーとつながっていません。少し待ってから、もう一度お試しください。";
+        });
+    }
+
+    private void unlink(SlashCommandInteractionEvent event) throws IOException {
+        reply(event, game != null && game.unlink(event.getUser().getIdLong())
+                ? "紐づけを解除しました。ゲーム内の声では、立ち絵は動かなくなります。" : "マイクラのアカウントとは、紐づいていません。");
     }
 
     private static void reply(SlashCommandInteractionEvent event, String text) {

@@ -12,6 +12,7 @@ import net.dv8tion.jda.api.utils.cache.CacheFlag;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * VoiceStandee: the bot that sits in a voice channel, and the web page OBS shows. See README.md.
@@ -21,6 +22,19 @@ import java.util.concurrent.TimeUnit;
 public final class StandeeApp {
 
     private StandeeApp() {
+    }
+
+    private static void sweep(GameVoice game) {
+        while (true) {
+            try {
+                Thread.sleep(1000);
+                game.sweep();
+            } catch (InterruptedException e) {
+                return;
+            } catch (RuntimeException e) {
+                // a failed round must not end it
+            }
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -34,10 +48,15 @@ public final class StandeeApp {
         }
 
         StandeeStore store = new StandeeStore(config.dataDir());
-        VoiceCoordinator voice = new VoiceCoordinator(store);
+        AtomicReference<Runnable> publish = new AtomicReference<>(() -> { });
+        DiscordFaces faces = new DiscordFaces();
+        GameVoice game = new GameVoice(store, new GameLinks(config.dataDir()), faces, () -> publish.get().run(), System::nanoTime);
+        VoiceCoordinator voice = new VoiceCoordinator(store, config.excludedChannels(), game::snapshot);
         OverlayServer server = new OverlayServer(config.bind(), config.port(), store, voice::snapshot);
+        publish.set(server::publish);
         Moderation moderation = new Moderation(config, store, server::publish);
-        StandeeCommands commands = new StandeeCommands(config, store, server::publish, moderation, voice::streamerChanged);
+        StandeeCommands commands = new StandeeCommands(config, store, server::publish, moderation, voice::streamerChanged,
+                config.hasGame() ? game : null);
 
         JDA jda = JDABuilder.createLight(config.discordToken(), GatewayIntent.GUILD_VOICE_STATES)
                 .enableCache(CacheFlag.VOICE_STATE)
@@ -59,8 +78,15 @@ public final class StandeeApp {
                     .awaitReady());
         }
         voice.attach(bots, server::publish);
+        faces.attach(jda, server::publish);
         voice.reconcileAll();
         server.start();
+        GameServer gameServer = config.hasGame() ? new GameServer(config.gamePort(), game) : null;
+        if (gameServer != null) {
+            gameServer.start();
+            Thread.ofVirtual().name("voice-standee-game").start(() -> sweep(game));
+            System.out.println("Listening to the game on port " + gameServer.port() + " of this machine.");
+        }
 
         if (!config.devGuildId().isBlank() && jda.getGuildById(config.devGuildId()) != null) {
             jda.getGuildById(config.devGuildId()).updateCommands().addCommands(StandeeCommands.definitions()).queue();
@@ -81,6 +107,9 @@ public final class StandeeApp {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             voice.leaveAll();
             server.stop();
+            if (gameServer != null) {
+                gameServer.stop();
+            }
             for (JDA bot : bots) {
                 bot.shutdown();
             }

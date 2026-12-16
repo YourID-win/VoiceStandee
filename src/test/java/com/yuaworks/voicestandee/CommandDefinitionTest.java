@@ -40,7 +40,7 @@ class CommandDefinitionTest {
         for (int i = 0; i < options.length(); i++) {
             subcommands.add(options.getObject(i).getString("name"));
         }
-        assertEquals(Set.of("set", "show", "remove", "obs", "auto", "hide", "unhide", "report"), subcommands);
+        assertEquals(Set.of("set", "show", "remove", "obs", "auto", "hide", "unhide", "link", "unlink", "report"), subcommands);
     }
 
     @Test
