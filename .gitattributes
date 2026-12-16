@@ -2,4 +2,6 @@
 *.sh text eol=lf
 gradlew text eol=lf
 *.bat text eol=crlf
+# Gradle and Dependabot commit this one with CRLF: taken as it is, or every checkout counts it as changed
+gradlew.bat -text
 *.service.example text eol=lf
