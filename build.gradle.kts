@@ -22,7 +22,7 @@ dependencies {
         exclude(module = "opus-java")
     }
     // Discord's end-to-end encryption for voice (DAVE): the part that lets the bot join a voice channel at all
-    implementation("club.minnced:jdave-api:0.1.8")
+    implementation("club.minnced:jdave-api:0.1.9")
     runtimeOnly("club.minnced:jdave-native-linux-x86-64:0.1.8")
     runtimeOnly("club.minnced:jdave-native-win-x86-64:0.1.8")
     runtimeOnly("org.slf4j:slf4j-simple:2.0.20")
